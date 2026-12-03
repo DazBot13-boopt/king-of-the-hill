@@ -1,24 +1,65 @@
-# Training CTF — Instructions pour agents IA
+# koth — King of the Hill toolkit
 
-Instructions complètes pour des agents IA autonomes résolvant des challenges CTF (web, crypto, pwn, reverse, forensics, osint, misc, ai-ml) de manière reproductible et documentée.
+A single-file bash toolkit for **King of the Hill** CTF machines. Zero dependencies, zero config — copy one file onto the box and you control the crown in the first minute.
 
-## Contenu
+No AI, no external services, no setup. Pure bash + coreutils, so it works on the most stripped-down targets.
 
-Le fichier [`AGENTS.md`](AGENTS.md) définit :
+## Why
 
-- **Base de connaissances** (`knowledge/`) : chaque méthode, vulnérabilité ou astuce réutilisable est documentée avec contexte, indicateurs, commandes génériques et pièges — pour que l'agent suivant reparte de ce qui existe au lieu de réinventer.
-- **Règle 0 — identifiants** : mode local hors connexion par défaut ; identifiants demandés uniquement si une action distante authentifiée est nécessaire, et jamais stockés.
-- **Boucle de travail** : un seul essai par défi, pas de blocage, soumission immédiate des flags trouvés, write-up après validation.
-- **Protection des secrets et flags** : aucun vrai flag, mot de passe ou jeton dans les fichiers, write-ups ou la base de connaissances — placeholders uniquement.
-- **Routage de calcul optionnel** : tout s'exécute en local par défaut ; si le challenge exige plus de puissance, l'agent demande à l'utilisateur de choisir entre travailler sur le PC, fournir un serveur existant, ou louer une VM cloud — aucune infrastructure n'est présumée.
+KoTH is a speed game: grab `/root/king.txt` fast, keep it, and evict every adversary trying to take it back. Doing this by hand wastes the first critical minutes. `koth` compresses the whole workflow into four commands.
 
-## Principes
+## Quick start
 
-1. **Reproductibilité** : scripts réutilisables plutôt que manipulations manuelles.
-2. **Séparation faits / hypothèses** : les impasses utiles sont documentées.
-3. **Zéro secret dans le dépôt** : ni identifiants, ni IPs personnelles, ni vrais flags.
-4. **Périmètre strict** : aucune action destructive ou hors du scope autorisé du challenge.
+```bash
+# copy the script to the box however you got in
+scp koth user@target:/tmp/koth && ssh user@target
+chmod +x /tmp/koth
 
-## Usage
+# 1. first 10 seconds: how do I root this box, who is here?
+./koth recon
 
-Placer `AGENTS.md` à la racine du dépôt de travail CTF. Tout agent compatible avec le standard AGENTS.md (Codex, Devin, Cursor, etc.) le lira automatiquement au démarrage.
+# 2. once root: evict adversaries + close their ways back in
+./koth harden yourname
+
+# 3. take the crown, detached (survives logout)
+./koth grabd yourname
+
+# 4. anti-backdoor watch, detached — auto-reverts adversary persistence
+./koth parryd yourname
+```
+
+## Commands
+
+| Command | What it does |
+|---------|--------------|
+| `recon` | 10-second enumeration: uid0 accounts, adversary sessions, listeners, SSH keys present, non-standard SUID binaries (GTFOBins hint), docker.sock, crons, suspicious processes |
+| `grab <name>` | Crown loop in foreground — rewrites `king.txt` every second |
+| `grabd <name>` | Same but detached (`setsid`/`nohup`) — survives logout and shell death |
+| `harden <name>` | Lockdown: archives other users' SSH keys, locks their passwords, strips SUID from GTFOBins-capable binaries (keeps `su`/`sudo` working), locks `docker.sock` to root, kills foreign shells, evicts adversary crontabs, makes `king.txt` immutable when possible |
+| `parry <name>` | Anti-backdoor daemon: snapshots users/keys/crons/SUID, detects any persistence change, and **automatically counter-attacks** — locks rogue uid0 accounts, purges reappearing SSH keys, strips new SUID binaries, rewrites the crown |
+| `parryd <name>` | Same, detached with a log file |
+| `status` | Current king, whether your loops are running, who else is on the box |
+| `stop` | Stop crown loop + parry |
+| `unim` | Remove `chattr +i` from `king.txt` |
+| `install` | Install to `/usr/local/bin/koth` |
+
+## Configuration
+
+Everything is a flag or an env var — nothing is hardcoded:
+
+```bash
+KOTH_NAME=you        # crown name (or pass it as argument)
+KOTH_KING=/root/king.txt   # king file path
+KOTH_INTERVAL=1      # seconds between loop iterations
+```
+
+## Design notes
+
+- **Overlay-safe writes**: the crown loop writes with shell redirection (`>`), which creates a fresh file on overlay upper layers instead of failing on in-place writes — the classic KoTH king.txt trap.
+- **Foreground vs detached**: `grab`/`parry` run in foreground so you can watch; the `d` variants survive SSH disconnection, which is what you actually want in a match.
+- **Non-destructive evictions**: `harden` archives evicted keys/crons under `/tmp/.koth/` instead of deleting them — useful intel on your adversaries.
+- **Parry re-baselines after each remediation**, so it only alerts on *new* adversary actions instead of looping on its own fixes.
+
+## Ethics
+
+For use in organized KoTH events (TryHackMe King of the Hill, HackTheBox battlegrounds, private CTFs) where attacking the box is the explicit rules of engagement. Never point this at anything you don't own or aren't authorized to test.
